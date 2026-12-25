@@ -133,6 +133,12 @@ app.get("/health", (req, res) => {
 });
 
 /* ---------------- ROUTES ---------------- */
+// Prevent browsers/proxies from caching session-scoped API responses
+app.use((req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
 app.use("/", authRoutes);
 app.use("/", productRoutes);
 app.use("/", cartRoutes);
