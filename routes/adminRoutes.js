@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import User from "../models/User.js";
 import Order from "../models/Order.js";
 import { checkAdminSession } from "../middleware/authMiddleware.js";
@@ -7,7 +8,7 @@ import { checkAdminSession } from "../middleware/authMiddleware.js";
 const router = express.Router();
 
 
-router.get("/api/users", async (req, res) => {
+router.get("/api/users", checkAdminSession, async (req, res) => {
   try {
     const users = await User.find();
 
@@ -29,6 +30,10 @@ router.post("/block_unblock",checkAdminSession, async (req, res) => {
   try {
     const { userid } = req.body;
 
+    if (!userid || !mongoose.Types.ObjectId.isValid(userid)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+
     const user = await User.findById(userid);
     if (!user) {
       return res.status(404).json({ message: "User not found" });
@@ -47,7 +52,7 @@ router.post("/block_unblock",checkAdminSession, async (req, res) => {
 
 
 
-router.get("/api/pendingRetailers", async (req, res) => {
+router.get("/api/pendingRetailers", checkAdminSession, async (req, res) => {
   try {
     const retailers = await User.find({
       role: "retailer",
@@ -69,6 +74,10 @@ router.post("/api/approveRetailer",checkAdminSession, async (req, res) => {
   try {
     const { userId } = req.body;
 
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+
     await User.findByIdAndUpdate(userId, {
       status: "approved"
     });
@@ -88,6 +97,10 @@ router.post("/api/rejectRetailer",checkAdminSession, async (req, res) => {
   try {
     const { userId } = req.body;
 
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+
     await User.findByIdAndUpdate(userId, {
       status: "rejected"
     });
@@ -104,7 +117,7 @@ router.post("/api/rejectRetailer",checkAdminSession, async (req, res) => {
 
 
 // ADMIN – get all orders
-router.get("/api/admin/orders", async (req, res) => {
+router.get("/api/admin/orders", checkAdminSession, async (req, res) => {
   try {
     const orders = await Order.find()
       .populate("retailerId", "name email shopName")
@@ -125,6 +138,10 @@ router.get("/api/admin/orders", async (req, res) => {
 router.post("/api/admin/updateOrderStatus",checkAdminSession, async (req, res) => {
   try {
     const { orderId, status } = req.body;
+
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ message: "Invalid order ID" });
+    }
 
     const allowedStatuses = ["PLACED", "CONFIRMED", "CANCELLED"];
 

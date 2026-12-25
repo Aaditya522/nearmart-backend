@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import User from "../models/User.js"; // adjust path if needed
 import Order from "../models/Order.js";
 import { checkRetailerSession, checkUserBlocked } from "../middleware/authMiddleware.js";
@@ -14,8 +15,8 @@ router.get("/nearbyretailers",checkUserBlocked, async (req, res) => {
 
     const loggedUser = await User.findById(req.session.userId);
 
-    if (!loggedUser) {
-      return res.status(404).json({ error: "User not found" });
+    if (!loggedUser || !loggedUser.address?.pincode) {
+      return res.status(loggedUser ? 200 : 404).json(loggedUser ? [] : { error: "User not found" });
     }
 
     const userPincode = loggedUser.address.pincode;
@@ -28,7 +29,7 @@ router.get("/nearbyretailers",checkUserBlocked, async (req, res) => {
         { serviceablePincodes: userPincode },
         { "address.pincode": userPincode }
       ]
-    });
+    }).select("-pass -__v");
 
     res.json(retailers);
 
@@ -42,6 +43,10 @@ router.get("/nearbyretailers",checkUserBlocked, async (req, res) => {
 router.get("/retailerDetails/:retailerId",checkUserBlocked, async (req, res) => {
   try {
     const { retailerId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(retailerId)) {
+      return res.status(400).json({ message: "Invalid retailer ID" });
+    }
 
     const retailer = await User.findOne({ 
       _id: retailerId,

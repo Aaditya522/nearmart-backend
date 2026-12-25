@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import Cart from "../models/Cart.js";
 import Product from "../models/Product.js";
 import User from "../models/User.js";
@@ -57,13 +58,21 @@ router.post("/addCart", checkUserBlocked, async (req, res) => {
     }
 
     if (req.session.role !== "user") {
-      return res.status(401).json({ message: "Not authorized, Only Customers Have Cart!"});
+      return res.status(403).json({ message: "Not authorized, Only Customers Have Cart!"});
+    }
+
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ message: "Invalid product ID" });
     }
 
     const product = await Product.findById(productId);
 
     if (!product) {
       return res.status(404).json({ message: "Product not found" });
+    }
+
+    if (product.quantity < 1) {
+      return res.status(400).json({ message: "Product is out of stock" });
     }
 
     const retailerId = product.userId;
@@ -111,13 +120,14 @@ router.post("/addCart", checkUserBlocked, async (req, res) => {
 router.put("/update-quantity", checkUserBlocked, async (req, res) => {
   try {
     const { cartId, quantity } = req.body;
+    const requestedQty = Number(quantity);
 
-    if (!cartId || quantity < 1) {
+    if (!cartId || !mongoose.Types.ObjectId.isValid(cartId) || !Number.isFinite(requestedQty) || requestedQty < 1) {
       return res.status(400).json({ message: "Invalid request" });
     }
 
-    // Find cart item
-    const cartItem = await Cart.findById(cartId);
+    // Find cart item owned by current user
+    const cartItem = await Cart.findOne({ _id: cartId, userId: req.session.userId });
     if (!cartItem) {
       return res.status(404).json({ message: "Cart item not found" });
     }
@@ -129,8 +139,8 @@ router.put("/update-quantity", checkUserBlocked, async (req, res) => {
     }
 
     // Cap quantity to available stock
-    let finalQuantity = quantity;
-    if (quantity > product.quantity) {
+    let finalQuantity = requestedQty;
+    if (requestedQty > product.quantity) {
       finalQuantity = product.quantity;
     }
 
@@ -161,6 +171,10 @@ router.delete("/removeProduct", checkUserBlocked, async (req, res) => {
       return res.status(403).json({
         message: "Not authorized, Only Customers Have Cart!"
       });
+    }
+
+    if (!cartItemId || !mongoose.Types.ObjectId.isValid(cartItemId)) {
+      return res.status(400).json({ message: "Invalid cart item ID" });
     }
 
     const removedItem = await Cart.findOneAndDelete({ _id: cartItemId,userId: req.session.userId });

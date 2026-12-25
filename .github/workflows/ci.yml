@@ -1,0 +1,51 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, develop, "fix/**"]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Ensure no .env file is committed
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "::error::.env file must not be committed to the repository"
+            exit 1
+          fi
+
+      - name: Verify .env.example exists
+        run: test -f .env.example
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check all JavaScript files
+        run: |
+          find . -name "*.js" -not -path "./node_modules/*" -print0 | xargs -0 -n1 node --check
+
+      - name: Verify server fails cleanly without required env vars
+        run: |
+          set +e
+          OUTPUT=$(node server.js 2>&1)
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "::error::Expected server to exit non-zero when MONGO_URI/SESSION_SECRET are missing"
+            exit 1
+          fi
+          echo "$OUTPUT" | grep -q "Missing required environment variable"

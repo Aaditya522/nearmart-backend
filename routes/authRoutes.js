@@ -20,6 +20,10 @@ router.post("/login", async (req, res) => {
 
   const { email, pass } = req.body;
 
+  if (!email || !pass) {
+    return res.status(400).json({ message: "Email and password are required" });
+  }
+
   try {
     const user = await User.findOne({ email });
 
@@ -42,7 +46,13 @@ router.post("/login", async (req, res) => {
     req.session.userId = user._id.toString();
     req.session.role = user.role;
 
-    res.json({ message: "Login successful", role: user.role });
+    req.session.save((saveErr) => {
+      if (saveErr) {
+        console.error("Session save error:", saveErr);
+        return res.status(500).json({ message: "Failed to persist session" });
+      }
+      return res.json({ message: "Login successful", role: user.role });
+    });
 
   } catch (err) {
     console.error("Login error:", err);
@@ -97,8 +107,18 @@ router.post("/signup", uploadShopImage.single("shopImage"), async (req, res) => 
       }
 
       let pins = [];
-      if (typeof serviceablePincodes === "string") {
-        pins = JSON.parse(serviceablePincodes);
+      if (Array.isArray(serviceablePincodes)) {
+        pins = serviceablePincodes;
+      } else if (typeof serviceablePincodes === "string" && serviceablePincodes.trim()) {
+        try {
+          pins = JSON.parse(serviceablePincodes);
+        } catch {
+          return res.status(400).send("Invalid serviceable pincodes format");
+        }
+      }
+
+      if (!Array.isArray(pins)) {
+        return res.status(400).send("Serviceable pincodes must be an array");
       }
 
       const uniquePins = [...new Set(pins)].filter(
@@ -122,6 +142,13 @@ router.post("/signup", uploadShopImage.single("shopImage"), async (req, res) => 
 
   } catch (err) {
     console.error("SIGNUP ERROR: ", err);
+    if (err.code === 11000) {
+      const field = Object.keys(err.keyPattern || {})[0] || "Account field";
+      return res.status(409).send(`${field} already registered`);
+    }
+    if (err.name === "ValidationError") {
+      return res.status(400).send(err.message);
+    }
     res.status(500).send("Server error");
   }
 }
@@ -142,7 +169,7 @@ router.post("/logout", (req, res) => {
       return res.status(500).json({ message: "Logout failed" });
     }
 
-    res.clearCookie("nearmart.sid");
+    res.clearCookie("nearmart.sid", req.app.locals.cookieOptions || { httpOnly: true, path: "/" });
     res.json({ message: "Logout successful" });
   });
 });

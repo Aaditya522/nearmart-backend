@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import User from "../models/User.js";
 import { checkRetailerSession, checkUserBlocked } from "../middleware/authMiddleware.js";
@@ -13,8 +14,8 @@ router.get("/products", async (req, res) => {
     }
 
     const loggedUser = await User.findById(req.session.userId);
-    if (!loggedUser) {
-      return res.status(404).json([]);
+    if (!loggedUser || !loggedUser.address?.pincode) {
+      return res.status(loggedUser ? 200 : 404).json([]);
     }
 
     const userPincode = loggedUser.address.pincode;
@@ -106,6 +107,10 @@ router.get("/filteredproducts/:retailerId", async (req, res) => {
   try {
     const { retailerId } = req.params;
 
+    if (!mongoose.Types.ObjectId.isValid(retailerId)) {
+      return res.status(400).json([]);
+    }
+
     const products = await Product.find({
       userId: retailerId
     });
@@ -165,6 +170,10 @@ router.delete("/deleteProduct/:id",checkUserBlocked,checkRetailerSession, async 
 
     const productId = req.params.id;
 
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ message: "Invalid product ID" });
+    }
+
     const product = await Product.findOne({
       _id: productId,
       userId: req.session.userId
@@ -196,7 +205,11 @@ router.post("/update_product/:id", checkUserBlocked, checkRetailerSession, async
     try {
       const { price, quantity } = req.body;
 
-      if (price < 0 || quantity < 0) {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ message: "Invalid product ID" });
+      }
+
+      if (!Number.isFinite(Number(price)) || !Number.isFinite(Number(quantity)) || Number(price) < 0 || Number(quantity) < 0) {
         return res.status(400).json({
           message: "Price and quantity must be positive values"
         });
@@ -267,13 +280,22 @@ router.post("/update_product/:id", checkUserBlocked, checkRetailerSession, async
 
 
 router.get("/productDetail/:productId", async (req, res) => {
-  const { productId } = req.params;
+  try {
+    const { productId } = req.params;
 
-  const product = await Product.findById(productId);
-  if (!product) return res.status(404).json({ message: "Product not found" });
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ message: "Invalid product ID" });
+    }
 
-  const retailer = await User.findById(product.userId);
-  res.json({ product, retailer });
+    const product = await Product.findById(productId);
+    if (!product) return res.status(404).json({ message: "Product not found" });
+
+    const retailer = await User.findById(product.userId).select("-pass -__v");
+    res.json({ product, retailer });
+  } catch (err) {
+    console.error("Product detail error:", err);
+    res.status(500).json({ message: "Internal server error" });
+  }
 });
 
 
@@ -281,18 +303,34 @@ router.post("/addNewProduct",checkUserBlocked, checkRetailerSession, async (req,
   try {
     const { productName, price, category, imageUrl, description ,quantity} = req.body;
 
-    if (!productName || !price || !category || !imageUrl || !description || !quantity) {
+    if (
+      !productName ||
+      price === undefined ||
+      price === "" ||
+      !category ||
+      !imageUrl ||
+      !description ||
+      quantity === undefined ||
+      quantity === ""
+    ) {
       return res.status(400).json({ message: "All fields are required" });
+    }
+
+    const numericPrice = Number(price);
+    const numericQuantity = Number(quantity);
+
+    if (!Number.isFinite(numericPrice) || numericPrice < 0 || !Number.isFinite(numericQuantity) || numericQuantity < 0) {
+      return res.status(400).json({ message: "Price and quantity must be non-negative numbers" });
     }
 
     const newProduct = new Product({
       userId: req.session.userId,
       productName,
-      price,
+      price: numericPrice,
       category,
       imageUrl,
       description,
-      quantity
+      quantity: numericQuantity
     });
 
     await newProduct.save();

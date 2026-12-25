@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 dotenv.config(); 
 
 import express from "express";
+import mongoose from "mongoose";
 import Cart from "../models/Cart.js";
 import Order from "../models/Order.js";
 import User from "../models/User.js";
@@ -34,12 +35,21 @@ router.post("/createOrder", checkUserBlocked, async (req, res) => {
       return res.status(400).json({ message: "Cart is empty" });
     }
 
+    const missingProductItem = cartItems.find((item) => !item.productId);
+    if (missingProductItem) {
+      return res.status(400).json({ message: "One or more products in your cart are no longer available" });
+    }
+
     const retailerId = cartItems[0].productId.userId.toString();
     console.log("RetailerId:", retailerId);
 
     const isSameRetailer = cartItems.every( item => item.productId.userId.toString() === retailerId);
 
     console.log("Same retailer:", isSameRetailer);
+
+    if (!isSameRetailer) {
+      return res.status(400).json({ message: "All items in an order must belong to the same retailer" });
+    }
 
     let totalAmount = 0;
 
@@ -58,7 +68,9 @@ router.post("/createOrder", checkUserBlocked, async (req, res) => {
     console.log("Total:", totalAmount);
 
     const user = await User.findById(userId);
-    console.log("User:", user);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
 
     const order = await Order.create({
       userId,
@@ -90,7 +102,11 @@ router.post("/confirmOrder",checkUserBlocked, async (req, res) => { //CONFIRM OR
   try {
     const { orderId, paymentId, gateway } = req.body;
 
-    const order = await Order.findById(orderId);
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ message: "Invalid order ID" });
+    }
+
+    const order = await Order.findOne({ _id: orderId, userId: req.session.userId });
 
     if (!order) {
       return res.status(404).json({ message: "Order not found" });
@@ -118,6 +134,14 @@ router.post("/confirmOrder",checkUserBlocked, async (req, res) => { //CONFIRM OR
 
 router.get("/order/:orderId", async (req, res) => { //route for order_summary page
   try {
+    if (!req.session?.userId) {
+      return res.status(401).json({ message: "Login required" });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.orderId)) {
+      return res.status(400).json({ message: "Invalid order ID" });
+    }
+
     const order = await Order.findOne({
       _id: req.params.orderId,
       userId: req.session.userId,
@@ -137,35 +161,13 @@ router.get("/order/:orderId", async (req, res) => { //route for order_summary pa
 
 
 router.post("/createPaymentOrder", async (req, res) => {
-  try {
-    const { orderId } = req.body;
-
-    const order = await Order.findOne({
-      _id: orderId,
-      userId: req.session.userId
-    });
-
-    if (!order) {
-      return res.status(404).json({ message: "Order not found" });
-    }
-
-    const paymentOrder = await razorpay.orders.create({
-      amount: order.totalAmount * 100, // paise
-      currency: "INR",
-      receipt: order._id.toString()
-    });
-
-    res.json({
-      razorpayOrderId: paymentOrder.id,
-      amount: paymentOrder.amount,
-      currency: paymentOrder.currency,
-      key: process.env.RAZORPAY_KEY_ID
-    });
-
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Payment order failed" });
+  if (!req.session?.userId) {
+    return res.status(401).json({ message: "Login required" });
   }
+
+  return res.status(501).json({
+    message: "Online payment gateway is currently disabled. Please use the demo payment option.",
+  });
 });
 
 
@@ -237,6 +239,10 @@ router.post("/mockPayment", async (req, res) => {
     }
 
     const { orderId } = req.body;
+
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ message: "Invalid order ID" });
+    }
 
     const order = await Order.findOne({
       _id: orderId,
